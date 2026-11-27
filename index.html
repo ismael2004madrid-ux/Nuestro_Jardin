@@ -42,7 +42,7 @@ h1{position:relative;z-index:3;font-size:clamp(28px,5vw,48px);line-height:1.2;le
 .subtitle{position:relative;z-index:3;font-size:13px;color:#e0e7d3;font-style:italic;margin:14px 0 0;letter-spacing:.02em;text-shadow:0 2px 9px rgba(0,0,0,.98),0 0 18px rgba(0,0,0,.85)}
 .intro{text-align:center;padding:0 20px 34px;margin-top:-62px;position:relative;z-index:1}.count{display:block;margin:0;color:var(--gold);font-size:14px;letter-spacing:.08em;text-shadow:0 2px 9px rgba(0,0,0,.7)}.separator{width:100vw;height:1px;margin:15px 0 0 calc(50% - 50vw);background:linear-gradient(90deg,transparent,rgba(215,201,169,.65) 8%,rgba(215,201,169,.65) 92%,transparent)}
 .flower-mark{color:var(--gold);font-size:.78em;vertical-align:10%}
-.garden{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:18px;align-items:start}
+.memories-section{margin:0 0 30px;padding:0 0 24px;border-bottom:1px solid rgba(215,201,169,.24)}.memories-title{margin:0 0 12px;text-align:center;color:var(--gold);font-size:clamp(17px,2.6vw,21px);font-weight:500;font-style:italic}.memories-strip{display:flex;gap:14px;overflow-x:auto;padding:5px 2px 12px;scroll-snap-type:x mandatory}.memory-card{flex:0 0 132px;scroll-snap-align:start;border:1px solid rgba(215,201,169,.28);background:rgba(41,59,48,.72);padding:8px;color:var(--cream);font:inherit;font-size:11px;text-align:center;cursor:pointer}.memory-card img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;margin-bottom:8px}.memory-modal{z-index:12}.memory-dialog{width:min(540px,100%);max-height:min(88vh,760px);overflow:auto;position:relative;background:#293B30;border:1px solid rgba(215,201,169,.35);padding:25px 30px 24px;box-shadow:0 25px 80px rgba(0,0,0,.4);text-align:center}.memory-dialog h2{margin:0 35px 16px;color:var(--gold);font-size:18px;font-weight:500;font-style:italic}.memory-viewer{position:relative;display:flex;align-items:center;justify-content:center;touch-action:pan-y}.memory-image{display:block;width:min(100%,360px);height:min(62vh,480px);object-fit:contain;background:rgba(0,0,0,.12)}.memory-nav{position:absolute;top:50%;transform:translateY(-50%);border:0;background:rgba(215,201,169,.18);color:var(--gold);font-size:28px;width:36px;height:44px}.memory-prev{left:0}.memory-next{right:0}.memory-counter{margin:12px 0 0;color:var(--gold);font-size:11px}@media(max-width:760px){.memory-dialog{padding:22px 18px}.memory-image{height:auto;max-height:58vh;aspect-ratio:3/4}.memory-nav{display:none}}.garden{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:18px;align-items:start}
 .specimen{grid-column:span 4;position:relative;min-height:290px;border:1px solid var(--line);background:linear-gradient(145deg,rgba(41,59,48,.86),rgba(29,44,35,.72));border-radius:3px;padding:15px 16px 17px;text-align:left;color:inherit;cursor:pointer;overflow:hidden;transition:transform .35s,border-color .35s,background .35s;animation:appear .7s both}
 .specimen:nth-child(3n+1){grid-column:span 5}.specimen:nth-child(3n+2){grid-column:span 3;margin-top:42px}.specimen:nth-child(3n){grid-column:span 4;margin-top:15px}
 .specimen:hover{transform:translateY(-5px);border-color:rgba(215,201,169,.55);background:linear-gradient(145deg,rgba(54,74,59,.95),rgba(29,44,35,.85))}
@@ -102,6 +102,7 @@ h1{position:relative;z-index:3;font-size:clamp(28px,5vw,48px);line-height:1.2;le
   <div class="separator" aria-hidden="true"></div>
 </div>
 <main class="shell">
+  <section class="memories-section" id="memoriesSection" hidden><h2 class="memories-title">Nuestros recuerdos con flores</h2><div class="memories-strip" id="memoriesStrip"></div></section>
   <section class="garden" id="garden" aria-live="polite">
     <p class="loading">Estamos preparando el jardín…</p>
   </section>
@@ -125,6 +126,14 @@ h1{position:relative;z-index:3;font-size:clamp(28px,5vw,48px);line-height:1.2;le
     </div>
   </article>
 </div>
+<div class="modal memory-modal" id="memoryModal" role="dialog" aria-modal="true" aria-label="Recuerdos con flores">
+  <article class="memory-dialog">
+    <button class="close" id="memoryClose" type="button" aria-label="Cerrar">×</button>
+    <h2 id="memoryDate"></h2>
+    <div class="memory-viewer" id="memoryViewer"><button class="memory-nav memory-prev" id="memoryPrev" type="button" aria-label="Fotografía anterior">‹</button><img class="memory-image" id="memoryImage" alt=""><button class="memory-nav memory-next" id="memoryNext" type="button" aria-label="Fotografía siguiente">›</button></div>
+    <p class="memory-counter" id="memoryCounter"></p>
+  </article>
+</div>
 <script>
 (() => {
   const SUPABASE_URL = "https://wpimucwbsjipwowckvpv.supabase.co";
@@ -135,12 +144,99 @@ h1{position:relative;z-index:3;font-size:clamp(28px,5vw,48px);line-height:1.2;le
   const closeButton = document.getElementById("closeModal");
   let flowers = [];
   let previousFocus = null;
+  let memoryAlbums = [];
+  let activeMemoryPhotos = [];
+  let activeMemoryIndex = 0;
+  let memoryPreviousFocus = null;
+  const memoryModal = document.getElementById("memoryModal");
+  const memoryImage = document.getElementById("memoryImage");
+  const memoryCache = new Map();
+  const storageUrl = path => SUPABASE_URL + "/storage/v1/object/public/calendar-photos/" + path.split("/").map(encodeURIComponent).join("/");
 
   const formatDate = value => {
     if (!value) return "Fecha por añadir";
     const [year, month, day] = value.slice(0,10).split("-");
     return day + "/" + month + "/" + year;
   };
+
+  function renderMemories() {
+    const section = document.getElementById("memoriesSection");
+    const strip = document.getElementById("memoriesStrip");
+    strip.replaceChildren();
+    section.hidden = !memoryAlbums.length;
+    memoryAlbums.forEach(album => {
+      const photos = [...(album.calendar_photos || [])].sort((a,b) => a.sort_order - b.sort_order);
+      if (!photos.length) return;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "memory-card";
+      const img = document.createElement("img");
+      img.src = storageUrl(photos[0].storage_path);
+      img.alt = "";
+      img.loading = "lazy";
+      const date = document.createElement("span");
+      date.textContent = formatDate(album.album_date);
+      button.append(img, date);
+      button.addEventListener("click", () => openMemoryAlbum(album, button));
+      strip.append(button);
+    });
+  }
+
+  async function loadMemories() {
+    try {
+      const url = SUPABASE_URL + "/rest/v1/calendar_albums?select=album_date,calendar_photos(storage_path,sort_order)&is_flower_gift=eq.true&order=album_date.asc";
+      const response = await fetch(url, {headers:{apikey:SUPABASE_KEY,Authorization:"Bearer "+SUPABASE_KEY}});
+      if (!response.ok) throw new Error("Supabase respondió " + response.status);
+      memoryAlbums = await response.json();
+      renderMemories();
+    } catch (error) {
+      console.error("No se pudieron cargar los recuerdos con flores:", error);
+    }
+  }
+
+  function preloadMemoryPhoto(index) {
+    if (index < 0 || index >= activeMemoryPhotos.length) return;
+    const url = storageUrl(activeMemoryPhotos[index].storage_path);
+    if (memoryCache.has(url)) return;
+    const image = new Image();
+    image.decoding = "async";
+    image.src = url;
+    memoryCache.set(url, image);
+    if (image.decode) image.decode().catch(() => {});
+  }
+
+  function showMemoryPhoto() {
+    const photo = activeMemoryPhotos[activeMemoryIndex];
+    if (!photo) return;
+    memoryImage.src = storageUrl(photo.storage_path);
+    memoryImage.alt = "Fotografía " + (activeMemoryIndex + 1);
+    document.getElementById("memoryCounter").textContent = (activeMemoryIndex + 1) + " / " + activeMemoryPhotos.length;
+    preloadMemoryPhoto(activeMemoryIndex + 1);
+    preloadMemoryPhoto(activeMemoryIndex - 1);
+  }
+
+  function openMemoryAlbum(album, trigger) {
+    activeMemoryPhotos = [...(album.calendar_photos || [])].sort((a,b) => a.sort_order - b.sort_order);
+    activeMemoryIndex = 0;
+    memoryPreviousFocus = trigger;
+    document.getElementById("memoryDate").textContent = formatDate(album.album_date);
+    memoryModal.classList.add("open");
+    document.body.style.overflow = "hidden";
+    showMemoryPhoto();
+    document.getElementById("memoryClose").focus();
+  }
+
+  function closeMemoryAlbum() {
+    memoryModal.classList.remove("open");
+    document.body.style.overflow = "";
+    if (memoryPreviousFocus) memoryPreviousFocus.focus();
+  }
+
+  function moveMemoryPhoto(delta) {
+    if (activeMemoryPhotos.length < 2) return;
+    activeMemoryIndex = (activeMemoryIndex + delta + activeMemoryPhotos.length) % activeMemoryPhotos.length;
+    showMemoryPhoto();
+  }
 
   function makeArt(url, name) {
     const wrap = document.createElement("div");
@@ -258,12 +354,40 @@ h1{position:relative;z-index:3;font-size:clamp(28px,5vw,48px);line-height:1.2;le
     }
   }
 
+  document.getElementById("memoryClose").addEventListener("click", closeMemoryAlbum);
+  document.getElementById("memoryPrev").addEventListener("click", () => moveMemoryPhoto(-1));
+  document.getElementById("memoryNext").addEventListener("click", () => moveMemoryPhoto(1));
+  memoryModal.addEventListener("click", event => { if (event.target === memoryModal) closeMemoryAlbum(); });
+  let memoryTouchX = null, memoryTouchY = null;
+  document.getElementById("memoryViewer").addEventListener("touchstart", event => {
+    if (event.touches.length !== 1) return;
+    memoryTouchX = event.touches[0].clientX;
+    memoryTouchY = event.touches[0].clientY;
+  }, {passive:true});
+  document.getElementById("memoryViewer").addEventListener("touchend", event => {
+    if (memoryTouchX === null || !event.changedTouches.length) return;
+    const touch = event.changedTouches[0], dx = touch.clientX - memoryTouchX, dy = touch.clientY - memoryTouchY;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) moveMemoryPhoto(dx < 0 ? 1 : -1);
+    else if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && activeMemoryPhotos.length > 1) {
+      const rect = memoryImage.getBoundingClientRect();
+      if (touch.clientX >= rect.left && touch.clientX <= rect.right) moveMemoryPhoto(touch.clientX < rect.left + rect.width/2 ? -1 : 1);
+    }
+    memoryTouchX = null;
+    memoryTouchY = null;
+  }, {passive:true});
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && memoryModal.classList.contains("open")) closeMemoryAlbum();
+    if (memoryModal.classList.contains("open") && event.key === "ArrowLeft") moveMemoryPhoto(-1);
+    if (memoryModal.classList.contains("open") && event.key === "ArrowRight") moveMemoryPhoto(1);
+  });
+
   closeButton.addEventListener("click", closeModal);
   modal.addEventListener("click", event => { if (event.target === modal) closeModal(); });
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && modal.classList.contains("open")) closeModal();
   });
   loadFlowers();
+  loadMemories();
 })();
 </script>
 </body>
